@@ -548,11 +548,19 @@ bool PerformanceView::renderMainPads(uint32_t whichRows, RGB image[][kDisplayWid
 		renderRow(&image[0][0] + (yDisplay * imageWidth), yDisplay);
 	}
 
-	// While LEARN is held, pads with a learned MIDI note / CC flash
+	// While LEARN is held, pads with a learned MIDI note / CC flash, and the pad being learned right now flashes
+	// dim red until a note / CC comes in
 	if (currentUIMode == UI_MODE_MIDI_LEARN && view.midiLearnFlashOn) {
 		for (MidiPad& pad : midiPads) {
-			if (pad.x >= 0 && pad.command.containsSomething()) {
+			if (pad.x < 0) {
+				continue;
+			}
+			if (pad.command.containsSomething()) {
 				image[pad.y][pad.x] = colours::midi_command;
+			}
+			else if (view.thingPressedForMidiLearn == MidiLearn::PERFORMANCE_PAD
+			         && view.performancePadPressedForMIDILearn == ((pad.y << 8) | pad.x)) {
+				image[pad.y][pad.x] = colours::red.dim();
 			}
 		}
 	}
@@ -1207,6 +1215,7 @@ ActionResult PerformanceView::padAction(int32_t xDisplay, int32_t yDisplay, int3
 	if (currentUIMode == UI_MODE_MIDI_LEARN && xDisplay < kDisplayWidth) {
 		if (!defaultEditingMode && !editingParam) {
 			view.performancePadMidiLearnPadPressed(on != 0, xDisplay, yDisplay);
+			uiNeedsRendering(this, 0xFFFFFFFF, 0);
 		}
 		return ActionResult::DEALT_WITH;
 	}
