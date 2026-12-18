@@ -47,6 +47,8 @@ public:
 	ActionResult padAction(int32_t x, int32_t y, int32_t velocity) override;
 	ActionResult handleEditPadAction(int32_t x, int32_t y, int32_t velocity);
 	ActionResult handleStatusPadAction(int32_t y, int32_t velocity, UI* ui);
+	/// A learned arranger mute command came in: as a press on the track's mute pad
+	void arrangerMuteCommandReceived(Output* output);
 	ActionResult handleAuditionPadAction(int32_t y, int32_t velocity, UI* ui);
 	ActionResult buttonAction(deluge::hid::Button b, bool on, bool inCardRoutine) override;
 	ActionResult verticalEncoderAction(int32_t offset, bool inCardRoutine) override;
@@ -154,6 +156,9 @@ private:
 	void setNoSubMode();
 	void outputActivated(Output* output);
 	void outputDeactivated(Output* output);
+	/// What the mute pad does (unsolo if soloing, else mute / unmute); also for its learned MIDI command
+	void toggleOutputMute(Output* output, uint32_t& rowsToRedraw);
+	void unsoloOutput(Output* output, uint32_t& rowsToRedraw);
 	void transitionToClipView(ClipInstance* clipInstance);
 	void deleteClipInstance(Output* output, int32_t clipInstanceIndex, ClipInstance* clipInstance, Action* action,
 	                        bool clearingWholeArrangement = false);

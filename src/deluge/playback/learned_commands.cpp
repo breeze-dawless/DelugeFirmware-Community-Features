@@ -19,13 +19,18 @@
 // launches and clips' mutes. Apart from the rest of the playback handler, so that the host tests build and run it.
 #include "definitions_cxx.hpp"
 #include "gui/ui/ui.h"
+#include "gui/views/arranger_view.h"
+#include "gui/views/performance_view.h"
 #include "gui/views/session_view.h"
+#include "gui/views/view.h"
 #include "hid/buttons.h"
 #include "hid/led/indicator_leds.h"
+#include "io/midi/learned_midi.h"
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_transpose.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
+#include "model/output.h"
 #include "model/song/song.h"
 #include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
@@ -104,6 +109,10 @@ bool PlaybackHandler::tryGlobalMIDICommands(MIDICable& cable, int32_t channel, i
 				indicator_leds::setLedState(indicator_leds::LED::SHIFT, Buttons::isShiftButtonPressed());
 				break;
 
+			case GlobalMIDICommand::STUTTER:
+				view.stutterMIDICommand(true);
+				break;
+
 			// case GlobalMIDICommand::TAP:
 			default:
 				if (getCurrentUI() == getRootUI()) {
@@ -142,6 +151,11 @@ bool PlaybackHandler::tryGlobalMIDICommandsOff(MIDICable& cable, int32_t channel
 		indicator_leds::setLedState(indicator_leds::LED::SHIFT, Buttons::isShiftButtonPressed());
 		foundAnything = true;
 	}
+	else if (midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::STUTTER)].equalsNoteOrCC(
+	             &cable, channel, note)) {
+		view.stutterMIDICommand(false);
+		foundAnything = true;
+	}
 
 	return foundAnything;
 }
@@ -168,6 +182,22 @@ bool PlaybackHandler::offerNoteToLearnedThings(MIDICable& cable, bool on, int32_
 					switchToSession();
 				}
 				session.armSection(s, kMIDIKeyInputLatency);
+			}
+			foundAnything = true;
+		}
+	}
+
+	// Performance view pads (only while the performance view is open)
+	if (performanceView.offerMidiToPads(cable, channel, note, on)) {
+		foundAnything = true;
+	}
+
+	// Arranger track mutes (no switch to session playback: they belong to the arrangement)
+	for (Output* output = currentSong->firstOutput; output; output = output->next) {
+		LearnedMIDI* command = output->arrangerMuteCommand();
+		if (command && command->equalsNoteOrCC(&cable, channel, note)) {
+			if (on) {
+				arrangerView.arrangerMuteCommandReceived(output);
 			}
 			foundAnything = true;
 		}

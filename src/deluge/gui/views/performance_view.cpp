@@ -34,6 +34,9 @@
 #include "hid/display/display.h"
 #include "hid/led/indicator_leds.h"
 #include "hid/led/pad_leds.h"
+#include "io/midi/learned_midi.h"
+#include "io/midi/midi_device.h"
+#include "io/midi/midi_device_manager.h"
 #include "mem_functions.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
@@ -178,6 +181,184 @@ const int32_t nonDelayPadPressValues[kDisplayHeight] = {0, 18, 37, 55, 73, 91, 1
 const int32_t delayPadPressValues[kDisplayHeight] = {0, 9, 18, 27, 36, 45, 54, 63};
 const int32_t quantizedStutterPressValues[kDisplayHeight] = {-52, -37, -22, -7, 8, 23, 38, 53};
 
+namespace {
+/// Pads learned to a MIDI note / CC
+constexpr char const* kMidiPadsFile = "SETTINGS/PerformanceViewMIDI.XML";
+constexpr int32_t kNumMidiPads = 32;
+struct MidiPad {
+	int32_t x{-1};
+	int32_t y{-1};
+	LearnedMIDI command;
+};
+MidiPad midiPads[kNumMidiPads];
+bool midiPadsRead = false;
+
+void readMidiPadsFromFile() {
+	midiPadsRead = true;
+	FilePointer fp;
+	if (!StorageManager::fileExists(kMidiPadsFile, &fp)) {
+		return;
+	}
+	if (StorageManager::openXMLFile(&fp, smDeserializer, "performanceMidi") != Error::NONE) {
+		return;
+	}
+	Deserializer& reader = smDeserializer;
+	char const* tagName;
+	int32_t slot = 0;
+	while (*(tagName = reader.readNextTagOrAttributeName())) {
+		if (!strcmp(tagName, "pads")) {
+			reader.match('[');
+			while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
+				if (!strcmp(tagName, "pad")) {
+					int32_t x = -1;
+					int32_t y = -1;
+					int32_t channel = MIDI_CHANNEL_NONE;
+					int32_t note = 255;
+					MIDICable* cable = nullptr;
+					reader.match('{');
+					while (*(tagName = reader.readNextTagOrAttributeName())) {
+						if (!strcmp(tagName, "x")) {
+							x = reader.readTagOrAttributeValueInt();
+						}
+						else if (!strcmp(tagName, "y")) {
+							y = reader.readTagOrAttributeValueInt();
+						}
+						else if (!strcmp(tagName, "channel")) {
+							channel = reader.readTagOrAttributeValueInt();
+						}
+						else if (!strcmp(tagName, "note")) {
+							note = reader.readTagOrAttributeValueInt();
+						}
+						else if (!strcmp(tagName, "device")) {
+							cable = MIDIDeviceManager::readDeviceReferenceFromFile(reader);
+						}
+						reader.exitTag(tagName);
+					}
+					if (slot < kNumMidiPads && x >= 0 && x < kDisplayWidth && y >= 0 && y < kDisplayHeight
+					    && channel >= 0 && channel < MIDI_CHANNEL_NONE && note >= 0 && note < 128) {
+						MidiPad& pad = midiPads[slot++];
+						pad.x = x;
+						pad.y = y;
+						pad.command.cable = cable;
+						pad.command.channelOrZone = channel;
+						pad.command.noteOrCC = note;
+					}
+					reader.match('}');
+					reader.exitTag("pad", true);
+				}
+				else {
+					reader.exitTag(tagName);
+				}
+			}
+			reader.exitTag("pads");
+			reader.match(']');
+		}
+		else {
+			reader.exitTag(tagName);
+		}
+	}
+	smDeserializer.closeWriter();
+}
+
+void writeMidiPadsToFile() {
+	Error error = StorageManager::createXMLFile(kMidiPadsFile, smSerializer, true);
+	if (error != Error::NONE) {
+		return;
+	}
+	Serializer& writer = GetSerializer();
+	writer.writeOpeningTagBeginning("performanceMidi");
+	writer.writeOpeningTagEnd();
+	writer.writeArrayStart("pads");
+	for (MidiPad& pad : midiPads) {
+		if (pad.x < 0 || !pad.command.containsSomething()) {
+			continue;
+		}
+		writer.writeOpeningTagBeginning("pad", true);
+		writer.writeAttribute("x", pad.x, false);
+		writer.writeAttribute("y", pad.y, false);
+		writer.writeAttribute("channel", pad.command.channelOrZone, false);
+		writer.writeAttribute("note", pad.command.noteOrCC, false);
+		if (pad.command.cable) {
+			writer.writeOpeningTagEnd();
+			pad.command.cable->writeReferenceToFile(writer, "device");
+			writer.writeClosingTag("pad", true, true);
+		}
+		else {
+			writer.closeTag(true);
+		}
+	}
+	writer.writeArrayEnding("pads");
+	writer.writeClosingTag("performanceMidi");
+	writer.closeFileAfterWriting();
+}
+} // namespace
+
+LearnedMIDI* PerformanceView::midiPadCommand(int32_t xDisplay, int32_t yDisplay, bool create) {
+	if (!midiPadsRead) {
+		readMidiPadsFromFile();
+	}
+	for (MidiPad& pad : midiPads) {
+		if (pad.x == xDisplay && pad.y == yDisplay) {
+			return &pad.command;
+		}
+	}
+	if (create) {
+		for (MidiPad& pad : midiPads) {
+			if (pad.x < 0) {
+				pad.x = xDisplay;
+				pad.y = yDisplay;
+				pad.command.clear();
+				return &pad.command;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void PerformanceView::midiPadLearnEnded(int32_t xDisplay, int32_t yDisplay) {
+	for (MidiPad& pad : midiPads) {
+		if (pad.x != xDisplay || pad.y != yDisplay) {
+			continue;
+		}
+		if (!pad.command.containsSomething()) {
+			pad.x = -1; // Removed: the slot is free again
+			pad.y = -1;
+		}
+		else {
+			// A note / CC presses one pad only: taken away from any other pad
+			for (MidiPad& other : midiPads) {
+				if (&other != &pad && other.x >= 0 && other.command.containsSomething()
+				    && other.command.equalsNoteOrCC(pad.command.cable, pad.command.channelOrZone,
+				                                    pad.command.noteOrCC)) {
+					other.command.clear();
+					other.x = -1;
+					other.y = -1;
+				}
+			}
+		}
+	}
+	writeMidiPadsToFile();
+	uiNeedsRendering(this, 0xFFFFFFFF, 0);
+}
+
+bool PerformanceView::offerMidiToPads(MIDICable& cable, int32_t channel, int32_t note, bool on) {
+	if (getRootUI() != this || defaultEditingMode || editingParam || currentUIMode == UI_MODE_MIDI_LEARN) {
+		return false;
+	}
+	bool found = false;
+	for (MidiPad& pad : midiPads) {
+		if (pad.x >= 0 && pad.command.equalsNoteOrCC(&cable, channel, note)) {
+			padAction(pad.x, pad.y, on ? 127 : 0);
+			found = true;
+		}
+	}
+	return found;
+}
+
+void PerformanceView::midiLearnFlash() {
+	uiNeedsRendering(this, 0xFFFFFFFF, 0xFFFFFFFF);
+}
+
 PerformanceView performanceView{};
 
 // initialize variables
@@ -286,6 +467,9 @@ void PerformanceView::focusRegained() {
 		readDefaultsFromFile();
 		actionLogger.deleteAllLogs();
 	}
+	if (!midiPadsRead) {
+		readMidiPadsFromFile();
+	}
 
 	setLedStates();
 
@@ -362,6 +546,15 @@ bool PerformanceView::renderMainPads(uint32_t whichRows, RGB image[][kDisplayWid
 		int32_t imageWidth = kDisplayWidth + kSideBarWidth;
 
 		renderRow(&image[0][0] + (yDisplay * imageWidth), yDisplay);
+	}
+
+	// While LEARN is held, pads with a learned MIDI note / CC flash
+	if (currentUIMode == UI_MODE_MIDI_LEARN && view.midiLearnFlashOn) {
+		for (MidiPad& pad : midiPads) {
+			if (pad.x >= 0 && pad.command.containsSomething()) {
+				image[pad.y][pad.x] = colours::midi_command;
+			}
+		}
 	}
 
 	PadLEDs::renderingLock = false;
@@ -1009,6 +1202,14 @@ ActionResult PerformanceView::buttonAction(deluge::hid::Button b, bool on, bool 
 ActionResult PerformanceView::padAction(int32_t xDisplay, int32_t yDisplay, int32_t on) {
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithThreeMainThings* modelStack = currentSong->setupModelStackWithSongAsTimelineCounter(modelStackMemory);
+
+	// LEARN + a pad of the grid: learn a MIDI note / CC for it
+	if (currentUIMode == UI_MODE_MIDI_LEARN && xDisplay < kDisplayWidth) {
+		if (!defaultEditingMode && !editingParam) {
+			view.performancePadMidiLearnPadPressed(on != 0, xDisplay, yDisplay);
+		}
+		return ActionResult::DEALT_WITH;
+	}
 
 	// if pad was pressed in main deluge grid (not sidebar)
 	if (xDisplay < kDisplayWidth) {

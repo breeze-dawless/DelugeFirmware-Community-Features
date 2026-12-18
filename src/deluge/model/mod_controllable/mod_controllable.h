@@ -56,6 +56,9 @@ public:
 	virtual int32_t* getPresetValueStorage(deluge::modulation::params::Kind /*kind*/, int32_t /*id*/) {
 		return nullptr;
 	}
+	/// The gold encoder's stutter press (or the STUTTER MIDI command): on starts a stutter, off ends it.
+	/// Nothing to stutter here by default (MIDI / CV tracks).
+	virtual void stutterButtonAction(bool on, ModelStackWithThreeMainThings* modelStack) {}
 	virtual bool modEncoderButtonAction(uint8_t whichModEncoder, bool on, ModelStackWithThreeMainThings* modelStack) {
 		return false;
 	} // Returns whether Instrument was changed

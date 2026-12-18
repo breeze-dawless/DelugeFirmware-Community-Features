@@ -29,6 +29,8 @@ class Clip;
 class ModelStack;
 class ModelStackWithThreeMainThings;
 class ModelStackWithAutoParam;
+class LearnedMIDI;
+class MIDICable;
 
 namespace deluge::gui {
 
@@ -125,6 +127,15 @@ public:
 	bool onFXDisplay;
 
 	uint32_t timeKeyboardShortcutPress;
+
+	// MIDI-learned pads (LEARN + pad): a note / CC presses (note on, CC above 0) and releases (note off, CC 0) a pad
+	/// The learned note / CC of a pad; with create, a free slot is given to it (nullptr when all are taken)
+	LearnedMIDI* midiPadCommand(int32_t xDisplay, int32_t yDisplay, bool create);
+	/// After learning (or removing) a pad's note / CC: saves them all
+	void midiPadLearnEnded(int32_t xDisplay, int32_t yDisplay);
+	/// Presses / releases the pads learned to this note / CC: true if there are any (and the view is open)
+	bool offerMidiToPads(MIDICable& cable, int32_t channel, int32_t note, bool on);
+	void midiLearnFlash() override;
 
 	// public so mod controllable audio and midi follow can access it
 	bool possiblyRefreshPerformanceViewDisplay(deluge::modulation::params::Kind kind, int32_t id, int32_t newKnobPos);

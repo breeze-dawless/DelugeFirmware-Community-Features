@@ -5127,6 +5127,11 @@ ModelStackWithAutoParam* Sound::getParamFromModEncoderDeeper(int32_t whichModEnc
 	return newModelStack1->paramCollection->getAutoParamFromId(newModelStack1, allowCreation);
 }
 
+void Sound::stutterButtonAction(bool on, ModelStackWithThreeMainThings* modelStack) {
+	ModControllableAudio::stutterButtonAction(on, modelStack);
+	reassessRenderSkippingStatus(modelStack->addSoundFlags());
+}
+
 bool Sound::modEncoderButtonAction(uint8_t whichModEncoder, bool on, ModelStackWithThreeMainThings* modelStack) {
 
 	int32_t modKnobMode = *getModKnobMode();
@@ -5135,14 +5140,7 @@ bool Sound::modEncoderButtonAction(uint8_t whichModEncoder, bool on, ModelStackW
 
 	if (ourModKnob->paramDescriptor.isSetToParamWithNoSource(params::UNPATCHED_START
 	                                                         + params::UNPATCHED_STUTTER_RATE)) {
-		if (on) {
-			beginStutter((ParamManagerForTimeline*)modelStack->paramManager);
-		}
-		else {
-			endStutter((ParamManagerForTimeline*)modelStack->paramManager);
-		}
-		reassessRenderSkippingStatus(modelStack->addSoundFlags());
-
+		stutterButtonAction(on, modelStack);
 		return false;
 	}
 

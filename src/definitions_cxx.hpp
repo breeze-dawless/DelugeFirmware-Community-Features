@@ -134,12 +134,14 @@ enum class MidiLearn : uint8_t {
 	NONE,
 	CLIP,
 	NOTEROW_MUTE,
+	ARRANGER_MUTE,
 	PLAY_BUTTON,
 	RECORD_BUTTON,
 	TAP_TEMPO_BUTTON,
 	SECTION,
 	INSTRUMENT_INPUT,
 	DRUM_INPUT,
+	PERFORMANCE_PAD,
 };
 
 constexpr size_t kMinTimePerTimerTick = 1;
@@ -607,7 +609,8 @@ enum class GlobalMIDICommand {
 	TRANSPOSE,
 	NEXT_SONG,
 	SHIFT,
-	LAST, // Keep as boundary
+	STUTTER, // Momentary: on starts the stutter (as pressing the gold encoder), off ends it
+	LAST,    // Keep as boundary
 };
 constexpr auto kNumGlobalMIDICommands = util::to_underlying(GlobalMIDICommand::LAST) + 1;
 

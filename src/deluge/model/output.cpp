@@ -19,6 +19,7 @@
 #include "definitions_cxx.hpp"
 #include "drivers/usb/usb_audio.h"
 #include "gui/views/arranger_view.h"
+#include "io/midi/learned_midi.h"
 #include "memory/general_memory_allocator.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
@@ -30,6 +31,7 @@
 #include "model/song/song.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
+#include "util/exceptions.h"
 
 Output::Output(OutputType newType) : type(newType) {
 	mutedInArrangementMode = false;
@@ -46,7 +48,25 @@ Output::Output(OutputType newType) : type(newType) {
 	modKnobMode = 1;
 }
 
+LearnedMIDI* Output::getOrCreateArrangerMuteCommand() {
+	if (arrangerMuteCommand_ == nullptr) {
+		try {
+			arrangerMuteCommand_ = new LearnedMIDI();
+		} catch (deluge::exception e) {
+			return nullptr;
+		}
+	}
+	return arrangerMuteCommand_;
+}
+
+void Output::takeArrangerMuteCommandFrom(Output* other) {
+	delete arrangerMuteCommand_;
+	arrangerMuteCommand_ = other->arrangerMuteCommand_;
+	other->arrangerMuteCommand_ = nullptr;
+}
+
 Output::~Output() {
+	delete arrangerMuteCommand_;
 	removeRecorder();
 	// if another output is recording this one, we need to tell the other output to clear the pointer since we don't
 	// exist

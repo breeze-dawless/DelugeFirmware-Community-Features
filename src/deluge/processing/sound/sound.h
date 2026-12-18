@@ -305,6 +305,7 @@ public:
 	void setupAsNewSynth(ParamManager* paramManager);
 	void modButtonAction(uint8_t whichModButton, bool on, ParamManagerForTimeline* paramManager) final;
 	bool modEncoderButtonAction(uint8_t whichModEncoder, bool on, ModelStackWithThreeMainThings* modelStack) final;
+	void stutterButtonAction(bool on, ModelStackWithThreeMainThings* modelStack) override;
 	static void writeParamsToFile(Serializer& writer, ParamManager* paramManager, bool writeAutomation);
 	// Returns whether the parameters included the arpeggiator rate, which old songs convert.
 	static bool readParamsFromFile(Deserializer& reader, ParamManagerForTimeline* paramManager,

@@ -60,6 +60,9 @@ public:
 
 	void clipStatusMidiLearnPadPressed(bool on, Clip* whichLoopable);
 	void noteRowMuteMidiLearnPadPressed(bool on, NoteRow* whichNoteRow);
+	void arrangerMuteMidiLearnPadPressed(bool on, Output* output);
+	/// LEARN + a pad of the performance view's grid: the next note / CC presses and releases that pad
+	void performancePadMidiLearnPadPressed(bool on, int32_t xDisplay, int32_t yDisplay);
 	void endMidiLearnPressSession(MidiLearn newThingPressed = MidiLearn::NONE);
 	void noteOnReceivedForMidiLearn(MIDICable& cable, int32_t channel, int32_t note, int32_t velocity);
 	void pcReceivedForMIDILearn(MIDICable& cable, int32_t channel, int32_t pc) {}
@@ -72,6 +75,9 @@ public:
 	int32_t getModKnobMode();
 	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
 	void modEncoderButtonAction(uint8_t whichModEncoder, bool on);
+	/// The STUTTER MIDI command: as pressing (on) / releasing the gold encoder that stutters, on whatever the gold
+	/// encoders control right now
+	void stutterMIDICommand(bool on);
 	void modButtonAction(uint8_t whichButton, bool on);
 	void setKnobIndicatorLevels();
 	void setKnobIndicatorLevel(uint8_t whichModEncoder);
@@ -129,6 +135,7 @@ public:
 	MidiLearn thingPressedForMidiLearn = MidiLearn::NONE;
 	bool deleteMidiCommandOnRelease;
 	bool midiLearnFlashOn;
+	int32_t performancePadPressedForMIDILearn{-1}; ///< (y << 8) | x
 	bool shouldSaveSettingsAfterMidiLearn;
 
 	LearnedMIDI* learnedThing;

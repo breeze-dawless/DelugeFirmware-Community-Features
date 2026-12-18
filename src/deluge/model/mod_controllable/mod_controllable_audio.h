@@ -131,6 +131,7 @@ public:
 	static void initParams(ParamManager* paramManager);
 	virtual void wontBeRenderedForAWhile();
 	void beginStutter(ParamManagerForTimeline* paramManager);
+	void stutterButtonAction(bool on, ModelStackWithThreeMainThings* modelStack) override;
 	void endStutter(ParamManagerForTimeline* paramManager);
 	virtual ModFXType getModFXType() = 0;
 	virtual bool setModFXType(ModFXType newType);

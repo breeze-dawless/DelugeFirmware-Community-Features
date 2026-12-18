@@ -568,6 +568,46 @@ void View::noteRowMuteMidiLearnPadPressed(bool on, NoteRow* whichNoteRow) {
 	}
 }
 
+void View::arrangerMuteMidiLearnPadPressed(bool on, Output* output) {
+	if (on) {
+		LearnedMIDI* command = output->getOrCreateArrangerMuteCommand();
+		if (command == nullptr) {
+			return; // No memory
+		}
+		endMidiLearnPressSession(MidiLearn::ARRANGER_MUTE);
+		deleteMidiCommandOnRelease = true;
+		learnedThing = command;
+	}
+	else if (thingPressedForMidiLearn == MidiLearn::ARRANGER_MUTE) {
+		if (deleteMidiCommandOnRelease) {
+			learnedThing->clear();
+		}
+		endMidiLearnPressSession();
+	}
+}
+
+void View::performancePadMidiLearnPadPressed(bool on, int32_t xDisplay, int32_t yDisplay) {
+	if (on) {
+		LearnedMIDI* command = performanceView.midiPadCommand(xDisplay, yDisplay, true);
+		if (command == nullptr) {
+			display->displayPopup("FULL");
+			return; // All slots taken
+		}
+		endMidiLearnPressSession(MidiLearn::PERFORMANCE_PAD);
+		deleteMidiCommandOnRelease = true;
+		learnedThing = command;
+		performancePadPressedForMIDILearn = (yDisplay << 8) | xDisplay;
+	}
+	else if (thingPressedForMidiLearn == MidiLearn::PERFORMANCE_PAD
+	         && performancePadPressedForMIDILearn == ((yDisplay << 8) | xDisplay)) {
+		if (deleteMidiCommandOnRelease) {
+			learnedThing->clear();
+		}
+		endMidiLearnPressSession();
+		performanceView.midiPadLearnEnded(xDisplay, yDisplay);
+	}
+}
+
 void View::drumMidiLearnPadPressed(bool on, Drum* drum, Kit* kit) {
 	if (on) {
 		endMidiLearnPressSession(MidiLearn::DRUM_INPUT);
@@ -617,6 +657,8 @@ void View::endMidiLearnPressSession(MidiLearn newThingPressed) {
 	case MidiLearn::CLIP:
 	case MidiLearn::NONE:
 	case MidiLearn::NOTEROW_MUTE:
+	case MidiLearn::ARRANGER_MUTE:
+	case MidiLearn::PERFORMANCE_PAD:
 	case MidiLearn::SECTION:
 	case MidiLearn::INSTRUMENT_INPUT:
 	case MidiLearn::DRUM_INPUT:;
@@ -1442,6 +1484,17 @@ void View::modEncoderButtonAction(uint8_t whichModEncoder, bool on) {
 			modEncoderButtonAction_changeModControllable(whichModEncoder, on);
 		}
 	}
+}
+
+void View::stutterMIDICommand(bool on) {
+	if (!activeModControllableModelStack.modControllable) {
+		return;
+	}
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	copyModelStack(modelStackMemory, &activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+	auto* modelStack = (ModelStackWithThreeMainThings*)modelStackMemory;
+	activeModControllableModelStack.modControllable->stutterButtonAction(on, modelStack);
+	setKnobIndicatorLevels();
 }
 
 void View::modEncoderButtonAction_deleteAutomation(uint8_t whichModEncoder) {

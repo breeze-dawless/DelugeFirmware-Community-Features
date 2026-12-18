@@ -1299,6 +1299,17 @@ void ModControllableAudio::processStutter(std::span<StereoSample> buffer, ParamM
 	}
 }
 
+/// The gold encoder's stutter press (and the STUTTER MIDI command): on starts the stutter, off ends it
+void ModControllableAudio::stutterButtonAction(bool on, ModelStackWithThreeMainThings* modelStack) {
+	auto* paramManager = (ParamManagerForTimeline*)modelStack->paramManager;
+	if (on) {
+		beginStutter(paramManager);
+	}
+	else {
+		endStutter(paramManager);
+	}
+}
+
 // paramManager is optional - if you don't send it, it won't restore the stutter rate and we won't redraw the LEDs
 void ModControllableAudio::endStutter(ParamManagerForTimeline* paramManager) {
 	stutterer.endStutter(paramManager);

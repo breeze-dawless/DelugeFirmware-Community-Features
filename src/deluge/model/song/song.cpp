@@ -1347,6 +1347,39 @@ weAreInArrangementEditorOrInClipInstance:
 		thisOutput->writeToFile(nullptr, this);
 	}
 	writer.writeArrayEnding("instruments");
+
+	// Learned arranger mute commands, by the track's position in the list above
+	{
+		bool anyLearned = false;
+		for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
+			anyLearned =
+			    anyLearned
+			    || (thisOutput->arrangerMuteCommand() && thisOutput->arrangerMuteCommand()->containsSomething());
+		}
+		if (anyLearned) {
+			writer.writeArrayStart("arrangerMuteCommands");
+			int32_t index = 0;
+			for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next, index++) {
+				if (!thisOutput->arrangerMuteCommand() || !thisOutput->arrangerMuteCommand()->containsSomething()) {
+					continue;
+				}
+				LearnedMIDI& command = *thisOutput->arrangerMuteCommand();
+				writer.writeOpeningTagBeginning("muteCommand", true);
+				writer.writeAttribute("track", index, false);
+				writer.writeAttribute("channel", command.channelOrZone, false);
+				writer.writeAttribute("note", command.noteOrCC, false);
+				if (command.cable) {
+					writer.writeOpeningTagEnd();
+					command.cable->writeReferenceToFile(writer, "device");
+					writer.writeClosingTag("muteCommand", true, true);
+				}
+				else {
+					writer.closeTag(true);
+				}
+			}
+			writer.writeArrayEnding("arrangerMuteCommands");
+		}
+	}
 	writer.writeArrayStart("sections");
 	for (int32_t s = 0; s < kMaxNumSections; s++) {
 		writer.writeOpeningTagBeginning("section", true);
@@ -2074,6 +2107,54 @@ unknownTag:
 					}
 				}
 				reader.exitTag("sections");
+				reader.match(']');
+			}
+
+			else if (!strcmp(tagName, "arrangerMuteCommands")) {
+				// Written after the outputs, so they're all here: matched by their position
+				reader.match('[');
+				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
+					if (!strcmp(tagName, "muteCommand")) {
+						int32_t track = -1;
+						MIDICable* cable = nullptr;
+						int32_t channel = MIDI_CHANNEL_NONE;
+						int32_t note = 255;
+						reader.match('{');
+						while (*(tagName = reader.readNextTagOrAttributeName())) {
+							if (!strcmp(tagName, "track")) {
+								track = reader.readTagOrAttributeValueInt();
+							}
+							else if (!strcmp(tagName, "channel")) {
+								channel = reader.readTagOrAttributeValueInt();
+							}
+							else if (!strcmp(tagName, "note")) {
+								note = reader.readTagOrAttributeValueInt();
+							}
+							else if (!strcmp(tagName, "device")) {
+								cable = MIDIDeviceManager::readDeviceReferenceFromFile(reader);
+							}
+							reader.exitTag(tagName);
+						}
+						Output* output = firstOutput;
+						for (int32_t i = 0; output && i < track; i++) {
+							output = output->next;
+						}
+						if (track >= 0 && output && channel >= 0 && channel < MIDI_CHANNEL_NONE && note >= 0
+						    && note < 128) {
+							if (LearnedMIDI* command = output->getOrCreateArrangerMuteCommand()) {
+								command->cable = cable;
+								command->channelOrZone = channel;
+								command->noteOrCC = note;
+							}
+						}
+						reader.match('}');                   // leave values object
+						reader.exitTag("muteCommand", true); // leave box
+					}
+					else {
+						reader.exitTag(tagName);
+					}
+				}
+				reader.exitTag("arrangerMuteCommands");
 				reader.match(']');
 			}
 
@@ -3704,6 +3785,7 @@ traverseClips:
 
 	newOutput->mutedInArrangementMode = oldOutput->mutedInArrangementMode;
 	oldOutput->mutedInArrangementMode = false;
+	newOutput->takeArrangerMuteCommandFrom(oldOutput);
 
 	newOutput->soloingInArrangementMode = oldOutput->soloingInArrangementMode;
 	oldOutput->soloingInArrangementMode = false;
@@ -5605,6 +5687,7 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 
 	newOutput->mutedInArrangementMode = oldOutput->mutedInArrangementMode;
 	oldOutput->mutedInArrangementMode = false;
+	newOutput->takeArrangerMuteCommandFrom(oldOutput);
 
 	newOutput->soloingInArrangementMode = oldOutput->soloingInArrangementMode;
 	oldOutput->soloingInArrangementMode = false;

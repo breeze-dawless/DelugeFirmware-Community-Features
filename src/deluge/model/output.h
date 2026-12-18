@@ -136,6 +136,12 @@ public:
 	bool mutedInArrangementModeBeforeStemExport; // Used by stem export to restore previous state
 	bool exportStem;                             // Used by stem export to flag if this output should be exported
 	bool soloingInArrangementMode;
+	/// Learned MIDI note / CC that toggles mutedInArrangementMode like the arranger's mute pad (saved by the Song).
+	/// Created when first needed: nullptr if there's none (or no memory for it).
+	LearnedMIDI* getOrCreateArrangerMuteCommand();
+	[[nodiscard]] LearnedMIDI* arrangerMuteCommand() const { return arrangerMuteCommand_; }
+	/// Changing an Output's type moves the learned command to the new one
+	void takeArrangerMuteCommandFrom(Output* other);
 	bool inValidState;
 	bool wasCreatedForAutoOverdub;
 	bool armedForRecording;
@@ -401,6 +407,7 @@ protected:
 
 private:
 	uint8_t usbBus_{0};
+	LearnedMIDI* arrangerMuteCommand_{nullptr};
 };
 
 // Handles MIDI input which waited for a song's write (Output::SongWrite) as if it had just arrived, through the

@@ -230,6 +230,9 @@ enum Entries {
 200: USB audio output source (usb_audio::OutputSource)
 201-202: gold encoder acceleration cap in hundredths, little endian
 203-204: black encoder acceleration cap in hundredths, little endian
+205: GlobalMIDICommand::STUTTER channel + 1
+206: GlobalMIDICommand::STUTTER noteCode + 1
+207-210: GlobalMIDICommand::STUTTER product / vendor ids
 */
 
 uint8_t defaultScale;
@@ -504,6 +507,8 @@ void readSettings() {
 	midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::NEXT_SONG)].noteOrCC = buffer[180] - 1;
 	midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::SHIFT)].channelOrZone = buffer[190] - 1;
 	midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::SHIFT)].noteOrCC = buffer[191] - 1;
+	midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::STUTTER)].channelOrZone = buffer[205] - 1;
+	midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::STUTTER)].noteOrCC = buffer[206] - 1;
 
 	MIDIDeviceManager::readDeviceReferenceFromFlash(GlobalMIDICommand::PLAYBACK_RESTART, &buffer[80]);
 	/* buffer[81]  \
@@ -549,6 +554,7 @@ void readSettings() {
 	/* buffer[193]  \
 	   buffer[194]   device reference above occupies 4 bytes
 	   buffer[195] */
+	MIDIDeviceManager::readDeviceReferenceFromFlash(GlobalMIDICommand::STUTTER, &buffer[207]);
 
 	if (buffer[50] >= kNumInputMonitoringModes) {
 		AudioEngine::inputMonitoringMode = InputMonitoringMode::SMART;
@@ -1011,6 +1017,8 @@ void writeSettings() {
 	buffer[180] = midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::NEXT_SONG)].noteOrCC + 1;
 	buffer[190] = midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::SHIFT)].channelOrZone + 1;
 	buffer[191] = midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::SHIFT)].noteOrCC + 1;
+	buffer[205] = midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::STUTTER)].channelOrZone + 1;
+	buffer[206] = midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::STUTTER)].noteOrCC + 1;
 
 	/* Global MIDI command device references - these occupy 4 bytes each */
 	MIDIDeviceManager::writeDeviceReferenceToFlash(GlobalMIDICommand::PLAYBACK_RESTART, &buffer[80]);
@@ -1057,6 +1065,7 @@ void writeSettings() {
 	/* buffer[193]  \
 	   buffer[194]   device reference above occupies 4 bytes
 	   buffer[195] */
+	MIDIDeviceManager::writeDeviceReferenceToFlash(GlobalMIDICommand::STUTTER, &buffer[207]);
 
 	buffer[50] = util::to_underlying(AudioEngine::inputMonitoringMode);
 

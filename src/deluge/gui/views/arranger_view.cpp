@@ -44,6 +44,7 @@
 #include "hid/matrix/matrix_driver.h"
 #include "io/debug/log.h"
 #include "io/midi/device_specific/specific_midi_device.h"
+#include "io/midi/learned_midi.h"
 #include "io/midi/midi_engine.h"
 #include "memory/general_memory_allocator.h"
 #include "model/action/action_logger.h"
@@ -635,6 +636,16 @@ void ArrangerView::drawMuteSquare(int32_t yDisplay, RGB thisImage[]) {
 		}
 	}
 
+	// MIDI learn flash: learned (MIDI command colour), or being learned right now (dim red)
+	else if (view.midiLearnFlashOn && outputsOnScreen[yDisplay]->arrangerMuteCommand()
+	         && outputsOnScreen[yDisplay]->arrangerMuteCommand()->containsSomething()) {
+		thisColour = colours::midi_command;
+	}
+	else if (view.midiLearnFlashOn && view.thingPressedForMidiLearn == MidiLearn::ARRANGER_MUTE
+	         && view.learnedThing == outputsOnScreen[yDisplay]->arrangerMuteCommand()) {
+		thisColour = colours::red.dim();
+	}
+
 	// Soloing - blue
 	else if (outputsOnScreen[yDisplay]->soloingInArrangementMode) {
 		thisColour = menu_item::soloColourMenu.getRGB();
@@ -1026,6 +1037,16 @@ ActionResult ArrangerView::handleStatusPadAction(int32_t y, int32_t velocity, UI
 		return ActionResult::DEALT_WITH;
 	}
 
+	// LEARN held: learn a MIDI note / CC for this mute pad (released without MIDI: forget it)
+	if (currentUIMode == UI_MODE_MIDI_LEARN) {
+		if (sdRoutineLock) {
+			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+		}
+		view.arrangerMuteMidiLearnPadPressed(velocity != 0, output);
+		uiNeedsRendering(ui, 0, 1 << y);
+		return ActionResult::DEALT_WITH;
+	}
+
 	if (velocity != 0) {
 		uint32_t rowsToRedraw = 1 << y;
 
@@ -1072,31 +1093,7 @@ ActionResult ArrangerView::handleStatusPadAction(int32_t y, int32_t velocity, UI
 
 			// Unsoloing
 			else {
-doUnsolo:
-				output->soloingInArrangementMode = false;
-				currentSong->reassessWhetherAnyOutputsSoloingInArrangement();
-
-				// If no more soloing, redraw other mute pads
-				if (!currentSong->anyOutputsSoloingInArrangement) {
-					rowsToRedraw = 0xFFFFFFFF;
-				}
-
-				// If any other Instruments still soloing, or if we're "muted", deactivate us
-				if (currentSong->getAnyOutputsSoloingInArrangement() || output->mutedInArrangementMode) {
-					outputDeactivated(output);
-				}
-
-				if (arrangement.hasPlaybackActive()) {
-
-					// If no other Instruments still soloing, re-activate all the other ones
-					if (!currentSong->getAnyOutputsSoloingInArrangement()) {
-						for (Output* thisOutput = currentSong->firstOutput; thisOutput; thisOutput = thisOutput->next) {
-							if (thisOutput != output && !thisOutput->mutedInArrangementMode) {
-								outputActivated(thisOutput);
-							}
-						}
-					}
-				}
+				unsoloOutput(output, rowsToRedraw);
 			}
 			break;
 
@@ -1120,26 +1117,7 @@ doUnsolo:
 
 		case UI_MODE_HOLDING_ARRANGEMENT_ROW:
 regularMutePadPress:
-			// If it's soloing, unsolo.
-			if (output->soloingInArrangementMode) {
-				goto doUnsolo;
-			}
-
-			// Unmuting
-			if (output->mutedInArrangementMode) {
-				output->mutedInArrangementMode = false;
-				if (arrangement.hasPlaybackActive() && !currentSong->getAnyOutputsSoloingInArrangement()) {
-					outputActivated(output);
-				}
-			}
-
-			// Muting
-			else {
-				if (!currentSong->getAnyOutputsSoloingInArrangement()) {
-					outputDeactivated(output);
-				}
-				output->mutedInArrangementMode = true;
-			}
+			toggleOutputMute(output, rowsToRedraw);
 			break;
 		default:
 			break;
@@ -1149,6 +1127,66 @@ regularMutePadPress:
 		mustRedrawTickSquares = true;
 	}
 	return ActionResult::DEALT_WITH;
+}
+
+void ArrangerView::unsoloOutput(Output* output, uint32_t& rowsToRedraw) {
+	output->soloingInArrangementMode = false;
+	currentSong->reassessWhetherAnyOutputsSoloingInArrangement();
+
+	// If no more soloing, redraw other mute pads
+	if (!currentSong->anyOutputsSoloingInArrangement) {
+		rowsToRedraw = 0xFFFFFFFF;
+	}
+
+	// If any other Instruments still soloing, or if we're "muted", deactivate us
+	if (currentSong->getAnyOutputsSoloingInArrangement() || output->mutedInArrangementMode) {
+		outputDeactivated(output);
+	}
+
+	if (arrangement.hasPlaybackActive()) {
+
+		// If no other Instruments still soloing, re-activate all the other ones
+		if (!currentSong->getAnyOutputsSoloingInArrangement()) {
+			for (Output* thisOutput = currentSong->firstOutput; thisOutput; thisOutput = thisOutput->next) {
+				if (thisOutput != output && !thisOutput->mutedInArrangementMode) {
+					outputActivated(thisOutput);
+				}
+			}
+		}
+	}
+}
+
+void ArrangerView::toggleOutputMute(Output* output, uint32_t& rowsToRedraw) {
+	// If it's soloing, unsolo.
+	if (output->soloingInArrangementMode) {
+		unsoloOutput(output, rowsToRedraw);
+		return;
+	}
+
+	// Unmuting
+	if (output->mutedInArrangementMode) {
+		output->mutedInArrangementMode = false;
+		if (arrangement.hasPlaybackActive() && !currentSong->getAnyOutputsSoloingInArrangement()) {
+			outputActivated(output);
+		}
+	}
+
+	// Muting
+	else {
+		if (!currentSong->getAnyOutputsSoloingInArrangement()) {
+			outputDeactivated(output);
+		}
+		output->mutedInArrangementMode = true;
+	}
+}
+
+void ArrangerView::arrangerMuteCommandReceived(Output* output) {
+	uint32_t rowsToRedraw = 0xFFFFFFFF;
+	toggleOutputMute(output, rowsToRedraw);
+	if (getRootUI() == &arrangerView) {
+		uiNeedsRendering(&arrangerView, 0, 0xFFFFFFFF);
+		mustRedrawTickSquares = true;
+	}
 }
 
 ActionResult ArrangerView::handleAuditionPadAction(int32_t y, int32_t velocity, UI* ui) {
